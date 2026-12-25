@@ -65,8 +65,9 @@ Bu migrasyon aşağıdakileri otomatik oluşturur:
 - Kullanıcı sahipliğini zorunlu kılan sıkı **RLS politikaları** (`auth.uid() = user_id` ve araç-bakım çapraz sahiplik kontrolü)
 - Özel (`public = false`) `invoices` Storage kovası ve yalnızca `<auth.uid()>/...` klasörüne izin veren Storage RLS politikaları.
 
-### Canlı Demo İçin Auth Ayarı İpucu
-Canlı demoda yeni kullanıcının kayıt olmasını ve e-posta doğrulamasını gösterin. Önceden doğrulanmış ayrı bir deneme hesabını da giriş akışını göstermek için kullanabilirsiniz. Üretim ortamında e-posta doğrulamasını kapatmayın.
+### Canlı Demo ve Üretim İçin E-posta Doğrulama Notu
+- **Sınıf / Canlı Demo Ortamı:** GearLog sınıf demosu, yeni kullanıcıların e-posta sahipliği doğrulaması beklemeden e-posta ve şifre ile anında oturum açabilmesi için e-posta onayı kapalı olarak çalışır. Bu tercih yalnızca kayıt sonrası onay adımını atlar; tüm veritabanı tabloları (`vehicles`, `maintenance_records`) ve özel fatura depolama kovası (`invoices`) için **Supabase Row Level Security (RLS)** ve kullanıcı bazlı veri izolasyonu eksiksiz şekilde aktif kalır.
+- **Üretim (Production) Önerisi:** Gerçek kullanıcıların açık olarak kayıt olacağı üretim ortamlarında e-posta doğrulamasını (*Confirm email*) etkinleştirmeniz ve güvenli/güvenilir e-posta teslimatı için kendi **özel SMTP (Custom SMTP)** sağlayıcınızı yapılandırmanız önerilir. Uygulama hem anında oturum açılan demo yapılandırmasıyla hem de e-posta doğrulaması gerektiren üretim yapılandırmalarıyla uyumludur.
 
 ---
 

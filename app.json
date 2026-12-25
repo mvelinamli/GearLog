@@ -3,7 +3,7 @@
     "name": "GearLog",
     "slug": "gearlog",
     "scheme": "gearlog",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -15,7 +15,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.mvelinamli.gearlog",
-      "buildNumber": "1",
+      "buildNumber": "2",
       "infoPlist": {
         "NSPhotoLibraryUsageDescription": "Bakım faturalarını seçip özel hesabınıza yüklemek için fotoğraf galerinize erişim izni gerekiyor.",
         "NSCameraUsageDescription": "Bakım faturası fotoğrafı çekmek için kamera erişim izni gerekiyor.",

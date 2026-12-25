@@ -66,7 +66,7 @@ export function AuthScreen() {
           setErrorMessage(res.error);
         } else if (res.needsEmailConfirmation) {
           setInfoMessage(
-            'Kayıt başarılı! E-posta adresinize gönderilen doğrulama bağlantısına tıkladıktan sonra giriş yapabilirsiniz.'
+            'Hesabınız oluşturuldu ancak oturum otomatik açılmadı. Bu ortamda e-posta doğrulaması gerekiyorsa gelen kutunuzu kontrol edin; aksi halde e-posta ve şifrenizle doğrudan giriş yapmayı deneyin.'
           );
           setMode('login');
           setPassword('');
@@ -116,6 +116,7 @@ export function AuthScreen() {
                 accessibilityRole="tab"
                 accessibilityState={{ selected: mode === 'login' }}
                 style={[styles.tab, mode === 'login' && styles.tabActive]}
+                testID="auth-tab-login"
               >
                 <Text style={[styles.tabText, mode === 'login' && styles.tabTextActive]}>
                   Giriş Yap
@@ -126,12 +127,20 @@ export function AuthScreen() {
                 accessibilityRole="tab"
                 accessibilityState={{ selected: mode === 'signup' }}
                 style={[styles.tab, mode === 'signup' && styles.tabActive]}
+                testID="auth-tab-signup"
               >
                 <Text style={[styles.tabText, mode === 'signup' && styles.tabTextActive]}>
                   Kayıt Ol
                 </Text>
               </Pressable>
             </View>
+
+            {mode === 'signup' ? (
+              <Text style={styles.signupGuidance} testID="auth-signup-guidance">
+                E-posta adresiniz ve şifrenizle hesap oluşturup hemen giriş
+                yapabilirsiniz.
+              </Text>
+            ) : null}
 
             <FormInput
               label="E-posta Adresi"
@@ -143,6 +152,7 @@ export function AuthScreen() {
               autoCapitalize="none"
               autoCorrect={false}
               textContentType="emailAddress"
+              testID="auth-email-input"
             />
 
             <FormInput
@@ -154,6 +164,7 @@ export function AuthScreen() {
               secureTextEntry
               autoCapitalize="none"
               textContentType={mode === 'signup' ? 'newPassword' : 'password'}
+              testID="auth-password-input"
             />
 
             {mode === 'signup' ? (
@@ -166,6 +177,7 @@ export function AuthScreen() {
                 secureTextEntry
                 autoCapitalize="none"
                 textContentType="newPassword"
+                testID="auth-confirm-password-input"
               />
             ) : null}
 
@@ -177,7 +189,11 @@ export function AuthScreen() {
             ) : null}
 
             {infoMessage ? (
-              <View style={styles.infoBox} accessibilityRole="summary">
+              <View
+                style={styles.infoBox}
+                accessibilityRole="summary"
+                testID="auth-info-box"
+              >
                 <Ionicons name="checkmark-circle" size={18} color={COLORS.success} />
                 <Text style={styles.infoText}>{infoMessage}</Text>
               </View>
@@ -296,6 +312,12 @@ const styles = StyleSheet.create({
   tabTextActive: {
     color: COLORS.primary,
     fontWeight: '700',
+  },
+  signupGuidance: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    lineHeight: 19,
+    marginBottom: SPACING.md,
   },
   errorBox: {
     flexDirection: 'row',

@@ -79,7 +79,7 @@ export function AccountScreen() {
         <View style={styles.securityItem}>
           <Ionicons name="phone-portrait-outline" size={18} color={COLORS.accent} />
           <Text style={styles.securityText}>
-            GearLog v1.0.0 • Paket: com.mvelinamli.gearlog
+            GearLog v1.0.1 • Paket: com.mvelinamli.gearlog
           </Text>
         </View>
       </View>

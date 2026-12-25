@@ -127,4 +127,54 @@ describe('GearLog UI components & AuthScreen', () => {
     expect(getByText('E-posta adresi zorunludur.')).toBeTruthy();
     expect(mockSignIn).not.toHaveBeenCalled();
   });
+
+  test('supports immediate signup with email and password without email confirmation notice', async () => {
+    mockSignUp.mockResolvedValue({ error: null, needsEmailConfirmation: false });
+
+    const { getByTestId, getByText, queryByTestId } = await render(<AuthScreen />);
+    await fireEvent.press(getByTestId('auth-tab-signup'));
+
+    expect(
+      getByText(
+        'E-posta adresiniz ve şifrenizle hesap oluşturup hemen giriş yapabilirsiniz.'
+      )
+    ).toBeTruthy();
+
+    await fireEvent.changeText(
+      getByTestId('auth-email-input'),
+      'demo@gearlog.example'
+    );
+    await fireEvent.changeText(getByTestId('auth-password-input'), 'Test1234');
+    await fireEvent.changeText(
+      getByTestId('auth-confirm-password-input'),
+      'Test1234'
+    );
+    await fireEvent.press(getByTestId('auth-submit-button'));
+
+    expect(mockSignUp).toHaveBeenCalledWith('demo@gearlog.example', 'Test1234');
+    expect(queryByTestId('auth-info-box')).toBeNull();
+  });
+
+  test('shows accurate fallback notice when signup succeeds without an immediate session', async () => {
+    mockSignUp.mockResolvedValue({ error: null, needsEmailConfirmation: true });
+
+    const { getByTestId, getByText } = await render(<AuthScreen />);
+    await fireEvent.press(getByTestId('auth-tab-signup'));
+
+    await fireEvent.changeText(
+      getByTestId('auth-email-input'),
+      'verify@gearlog.example'
+    );
+    await fireEvent.changeText(getByTestId('auth-password-input'), 'Test1234');
+    await fireEvent.changeText(
+      getByTestId('auth-confirm-password-input'),
+      'Test1234'
+    );
+    await fireEvent.press(getByTestId('auth-submit-button'));
+
+    expect(getByTestId('auth-info-box')).toBeTruthy();
+    expect(
+      getByText(/Hesabınız oluşturuldu ancak oturum otomatik açılmadı\./)
+    ).toBeTruthy();
+  });
 });
