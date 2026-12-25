@@ -32,6 +32,8 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
+  - ExpoApplication (58.1.2):
+    - ExpoModulesCore
   - ExpoAsset (58.0.21):
     - ExpoModulesCore
   - ExpoDomWebView (58.0.2):
@@ -39,6 +41,8 @@ PODS:
   - ExpoFileSystem (58.0.18):
     - ExpoModulesCore
   - ExpoFont (58.0.12):
+    - ExpoModulesCore
+  - ExpoImageManipulator (58.0.16):
     - ExpoModulesCore
   - ExpoImagePicker (58.0.10):
     - ExpoModulesCore
@@ -77,6 +81,14 @@ PODS:
   - ExpoModulesWorklets (58.2.4):
     - ExpoModulesCore
     - ExpoModulesJSI
+  - ExpoNotifications (58.1.12):
+    - ExpoModulesCore
+  - ExpoPrint (58.0.9):
+    - ExpoModulesCore
+  - ExpoSecureStore (58.0.4):
+    - ExpoModulesCore
+  - ExpoSharing (58.0.25):
+    - ExpoModulesCore
   - ExpoSplashScreen (58.0.16):
     - ExpoModulesCore
   - ExpoStatusBar (58.0.6):
@@ -1915,6 +1927,29 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
+  - RNDateTimePicker (9.2.1):
+    - hermes-engine
+    - RCTRequired
+    - RCTTypeSafety
+    - React-bridging
+    - React-Core
+    - React-Core-prebuilt
+    - React-cxxstableapi
+    - React-debug
+    - React-Fabric
+    - React-featureflags
+    - React-graphics
+    - React-ImageManager
+    - React-jsi
+    - React-NativeModulesApple
+    - React-RCTFabric
+    - React-renderercss
+    - React-rendererdebug
+    - React-utils
+    - ReactCodegen
+    - ReactCommon/turbomodule/core
+    - ReactNativeDependencies
+    - Yoga
   - RNScreens (4.31.0):
     - hermes-engine
     - RCTRequired
@@ -1972,18 +2007,24 @@ PODS:
 DEPENDENCIES:
   - boost (from `build/rndeps-facades/boost`)
   - DoubleConversion (from `build/rndeps-facades/DoubleConversion`)
-  - EXConstants (from `../node_modules/expo/node_modules/expo-constants/ios`)
+  - EXConstants (from `../node_modules/expo-constants/ios`)
   - Expo (from `../node_modules/expo`)
+  - ExpoApplication (from `../node_modules/expo-application/ios`)
   - ExpoAsset (from `../node_modules/expo/node_modules/expo-asset/ios`)
   - "ExpoDomWebView (from `../node_modules/expo/node_modules/@expo/dom-webview/ios`)"
   - ExpoFileSystem (from `../node_modules/expo-file-system/ios/ExpoFileSystem.podspec`)
   - ExpoFont (from `../node_modules/expo-font/ios/ExpoFont.podspec`)
+  - ExpoImageManipulator (from `../node_modules/expo-image-manipulator/ios/ExpoImageManipulator.podspec`)
   - ExpoImagePicker (from `../node_modules/expo-image-picker/ios`)
   - ExpoKeepAwake (from `../node_modules/expo/node_modules/expo-keep-awake/ios`)
   - "ExpoLogBox (from `../node_modules/expo/node_modules/@expo/log-box`)"
   - ExpoModulesCore (from `../node_modules/expo-modules-core/ExpoModulesCore.podspec`)
   - ExpoModulesJSI (from `../node_modules/expo-modules-jsi/apple`)
   - ExpoModulesWorklets (from `../node_modules/expo-modules-core/ExpoModulesWorklets.podspec`)
+  - ExpoNotifications (from `../node_modules/expo-notifications/ios`)
+  - ExpoPrint (from `../node_modules/expo-print/ios/ExpoPrint.podspec`)
+  - ExpoSecureStore (from `../node_modules/expo-secure-store/ios`)
+  - ExpoSharing (from `../node_modules/expo-sharing/ios`)
   - ExpoSplashScreen (from `../node_modules/expo-splash-screen/ios`)
   - ExpoStatusBar (from `../node_modules/expo-status-bar/ios`)
   - fast_float (from `build/rndeps-facades/fast_float`)
@@ -2071,6 +2112,7 @@ DEPENDENCIES:
   - ReactCommon/turbomodule/core (from `../node_modules/react-native/ReactCommon`)
   - ReactNativeDependencies (from `../node_modules/react-native/third-party-podspecs/ReactNativeDependencies.podspec`)
   - "RNCAsyncStorage (from `../node_modules/@react-native-async-storage/async-storage`)"
+  - "RNDateTimePicker (from `../node_modules/@react-native-community/datetimepicker`)"
   - RNScreens (from `../node_modules/react-native-screens`)
   - SocketRocket (from `build/rndeps-facades/SocketRocket`)
   - Yoga (from `build/rncore-facades/Yoga`)
@@ -2081,9 +2123,11 @@ EXTERNAL SOURCES:
   DoubleConversion:
     :path: build/rndeps-facades/DoubleConversion
   EXConstants:
-    :path: "../node_modules/expo/node_modules/expo-constants/ios"
+    :path: "../node_modules/expo-constants/ios"
   Expo:
     :path: "../node_modules/expo"
+  ExpoApplication:
+    :path: "../node_modules/expo-application/ios"
   ExpoAsset:
     :path: "../node_modules/expo/node_modules/expo-asset/ios"
   ExpoDomWebView:
@@ -2092,6 +2136,8 @@ EXTERNAL SOURCES:
     :podspec: "../node_modules/expo-file-system/ios/ExpoFileSystem.podspec"
   ExpoFont:
     :podspec: "../node_modules/expo-font/ios/ExpoFont.podspec"
+  ExpoImageManipulator:
+    :podspec: "../node_modules/expo-image-manipulator/ios/ExpoImageManipulator.podspec"
   ExpoImagePicker:
     :path: "../node_modules/expo-image-picker/ios"
   ExpoKeepAwake:
@@ -2104,6 +2150,14 @@ EXTERNAL SOURCES:
     :path: "../node_modules/expo-modules-jsi/apple"
   ExpoModulesWorklets:
     :podspec: "../node_modules/expo-modules-core/ExpoModulesWorklets.podspec"
+  ExpoNotifications:
+    :path: "../node_modules/expo-notifications/ios"
+  ExpoPrint:
+    :podspec: "../node_modules/expo-print/ios/ExpoPrint.podspec"
+  ExpoSecureStore:
+    :path: "../node_modules/expo-secure-store/ios"
+  ExpoSharing:
+    :path: "../node_modules/expo-sharing/ios"
   ExpoSplashScreen:
     :path: "../node_modules/expo-splash-screen/ios"
   ExpoStatusBar:
@@ -2277,6 +2331,8 @@ EXTERNAL SOURCES:
     :podspec: "../node_modules/react-native/third-party-podspecs/ReactNativeDependencies.podspec"
   RNCAsyncStorage:
     :path: "../node_modules/@react-native-async-storage/async-storage"
+  RNDateTimePicker:
+    :path: "../node_modules/@react-native-community/datetimepicker"
   RNScreens:
     :path: "../node_modules/react-native-screens"
   SocketRocket:
@@ -2289,16 +2345,22 @@ SPEC CHECKSUMS:
   DoubleConversion: 501a575c40c0b50c89685762dd3e415e6bb26fb0
   EXConstants: aeda76f4be923fc719522ae162dd0b8c6483f9cc
   Expo: 8b6c379a3830a5f0c5351470d7561f6a67ecf3a0
+  ExpoApplication: c83355b2f69f996b5d26b64fef39228e7f1e1208
   ExpoAsset: eda9e4844b55b78d4e71a0e2de767a038f3a0806
   ExpoDomWebView: b2a6d681b9d34c23b1f584321386ca8da1d36afb
   ExpoFileSystem: feac76dac29caf748a085e5a2c2e461ceb9a5daa
   ExpoFont: daea737a2e3742f9a946f2884518e70dd37011f3
+  ExpoImageManipulator: a480e23723df0ed8d2d67b1251eb3a0afe26a42e
   ExpoImagePicker: a466134ec92fed0b38bbf9062c7eb5f3c8c49d94
   ExpoKeepAwake: 3dc7cce59bdc13796f772ac54d3af1ca6b6954cd
   ExpoLogBox: c7e2e4bca00b75284c188d39c6c3b951ea3430c0
   ExpoModulesCore: 19fc34b42cdd4bad7375511477b9a58392e5739e
   ExpoModulesJSI: e773ce22fa7cc9fb677dc70a6d31833e8c7f11c6
   ExpoModulesWorklets: b642e3cb4ceb059c0b86af5856445b25d0e289df
+  ExpoNotifications: 893ced405549d508c8682ce6175c5d9eaee18e66
+  ExpoPrint: def5f756878c6c7d4a9e05b733250145a8353748
+  ExpoSecureStore: d2b79661c39643665b44a2fb1369031badb9fccd
+  ExpoSharing: dfafadcb74c9a6e640c1ade1633cdd54d4d188c4
   ExpoSplashScreen: e24fefe6038ee8e0211f70ece60a2e12a2e93dff
   ExpoStatusBar: 2c483956629695fe37c84629ba590c7e5025a8b0
   fast_float: 7c925d1cebf8328d4018d061f49377e9f887e3b4
@@ -2385,6 +2447,7 @@ SPEC CHECKSUMS:
   ReactCommon: e82bb452445a5cd69894437db86bfa6730ea1e0a
   ReactNativeDependencies: fdca3950d3fa317e8fc97d7690e9385aacd44720
   RNCAsyncStorage: 9aad1f18e1b3d98690ae696b01bd984054108916
+  RNDateTimePicker: 5ddeb7b9142ea2b53386cf9e1737fd0ddc5a186f
   RNScreens: 18f97792774f5a95f9fccd4f9d39573cac31ccb4
   SocketRocket: 37aec555668fb852ec12e3c0de59a86ca58f0871
   Yoga: d1c536142c5ff8ec8cd856ab2a7c227a1d875c8e

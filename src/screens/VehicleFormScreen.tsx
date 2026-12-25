@@ -68,6 +68,15 @@ export function VehicleFormScreen() {
       return;
     }
 
+    // Prevent accidental direct mileage lowering in normal edit; direct users to audited correction
+    if (existing && payload.mileage < existing.mileage) {
+      setErrors({
+        mileage:
+          'Normal düzenlemede kilometre düşürülemez. Hatalı kaydı düzeltmek için Araç Paneli → Hızlı KM → Kilometre Düzeltme Modu kullanın.',
+      });
+      return;
+    }
+
     setErrors({});
     setSaving(true);
     try {

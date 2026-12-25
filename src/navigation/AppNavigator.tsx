@@ -8,9 +8,12 @@ import { COLORS } from '../constants/theme';
 import { useAuth } from '../context/AuthContext';
 import { AccountScreen } from '../screens/AccountScreen';
 import { AuthScreen } from '../screens/AuthScreen';
+import { DocumentFormScreen } from '../screens/DocumentFormScreen';
+import { FuelFormScreen } from '../screens/FuelFormScreen';
 import { GarageScreen } from '../screens/GarageScreen';
 import { MaintenanceFormScreen } from '../screens/MaintenanceFormScreen';
 import { MaintenanceListScreen } from '../screens/MaintenanceListScreen';
+import { ServiceTemplatesScreen } from '../screens/ServiceTemplatesScreen';
 import { StatisticsScreen } from '../screens/StatisticsScreen';
 import { VehicleDetailScreen } from '../screens/VehicleDetailScreen';
 import { VehicleFormScreen } from '../screens/VehicleFormScreen';
@@ -97,7 +100,7 @@ export function AppNavigator() {
           <Stack.Screen
             name="VehicleDetail"
             component={VehicleDetailScreen}
-            options={{ title: 'Araç Detayı' }}
+            options={{ title: 'Araç Paneli' }}
           />
           <Stack.Screen
             name="VehicleForm"
@@ -114,6 +117,25 @@ export function AppNavigator() {
                 ? 'Bakım Kaydını Düzenle'
                 : 'Yeni Bakım Kaydı',
             })}
+          />
+          <Stack.Screen
+            name="DocumentForm"
+            component={DocumentFormScreen}
+            options={({ route }) => ({
+              title: route.params?.docId ? 'Belgeyi Düzenle' : 'Yeni Belge Ekle',
+            })}
+          />
+          <Stack.Screen
+            name="FuelForm"
+            component={FuelFormScreen}
+            options={({ route }) => ({
+              title: route.params?.logId ? 'Yakıt Kaydını Düzenle' : 'Yakıt Ekle',
+            })}
+          />
+          <Stack.Screen
+            name="ServiceTemplates"
+            component={ServiceTemplatesScreen}
+            options={{ title: 'Bakım Şablonlarım' }}
           />
         </Stack.Navigator>
       ) : (

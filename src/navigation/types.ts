@@ -12,4 +12,7 @@ export type RootStackParamList = {
   VehicleDetail: { vehicleId: string };
   VehicleForm: { vehicleId?: string };
   MaintenanceForm: { vehicleId?: string; recordId?: string };
+  DocumentForm: { vehicleId?: string; docId?: string };
+  FuelForm: { vehicleId?: string; logId?: string };
+  ServiceTemplates: undefined;
 };

@@ -1,17 +1,29 @@
 import {
+  COST_CATEGORY_LABELS,
+  DOCUMENT_TYPE_LABELS,
+  inferCostCategory,
+  resolveServiceCategoryId,
+} from '../constants/maintenance';
+import {
+  CostCategory,
+  FuelLog,
   GarageStats,
   MaintenanceRecord,
   MaintenanceReminder,
   ReminderStatus,
+  ReminderThresholds,
   SpendByCategory,
   SpendByMonth,
   SpendByVehicle,
   Vehicle,
+  VehicleDocument,
 } from '../types/models';
 import { formatMonthTR, isValidIsoDate } from './formatters';
 
-const UPCOMING_DAYS_THRESHOLD = 30;
-const UPCOMING_KM_THRESHOLD = 1000;
+export const DEFAULT_REMINDER_THRESHOLDS: ReminderThresholds = {
+  daysThreshold: 30,
+  kmThreshold: 1000,
+};
 
 function diffDays(targetIso: string, referenceDate: Date): number | null {
   if (!isValidIsoDate(targetIso)) return null;
@@ -27,7 +39,8 @@ function diffDays(targetIso: string, referenceDate: Date): number | null {
 
 export function evaluateReminderStatus(
   daysRemaining: number | null,
-  kmRemaining: number | null
+  kmRemaining: number | null,
+  thresholds: ReminderThresholds = DEFAULT_REMINDER_THRESHOLDS
 ): ReminderStatus {
   if (
     (daysRemaining !== null && daysRemaining < 0) ||
@@ -36,24 +49,67 @@ export function evaluateReminderStatus(
     return 'overdue';
   }
   if (
-    (daysRemaining !== null && daysRemaining <= UPCOMING_DAYS_THRESHOLD) ||
-    (kmRemaining !== null && kmRemaining <= UPCOMING_KM_THRESHOLD)
+    (daysRemaining !== null && daysRemaining <= thresholds.daysThreshold) ||
+    (kmRemaining !== null && kmRemaining <= thresholds.kmThreshold)
   ) {
     return 'upcoming';
   }
   return 'ok';
 }
 
-export function buildVehicleLabel(vehicle: Pick<Vehicle, 'make' | 'model' | 'plate'>): string {
+export function buildVehicleLabel(
+  vehicle: Pick<Vehicle, 'make' | 'model' | 'plate'>
+): string {
   const base = `${vehicle.make} ${vehicle.model}`.trim();
   return vehicle.plate ? `${base} (${vehicle.plate})` : base;
+}
+
+function compareRecency(a: MaintenanceRecord, b: MaintenanceRecord): number {
+  const dateDiff = a.maintenance_date.localeCompare(b.maintenance_date);
+  if (dateDiff !== 0) return dateDiff;
+  const kmA = a.mileage_at_service ?? -1;
+  const kmB = b.mileage_at_service ?? -1;
+  if (kmA !== kmB) return kmA - kmB;
+  return a.created_at.localeCompare(b.created_at);
+}
+
+/**
+ * Selects only the latest record per (vehicle_id, service_category_id) cycle.
+ * Thus, a newer service in the same vehicle + service category supersedes older
+ * reminders for that cycle, without suppressing unrelated services or vehicles.
+ */
+export function selectActiveServiceCycles(
+  records: MaintenanceRecord[]
+): Map<string, MaintenanceRecord> {
+  const latestByCycle = new Map<string, MaintenanceRecord>();
+  for (const rec of records) {
+    const categoryId = resolveServiceCategoryId(
+      rec.service_category_id,
+      rec.maintenance_type
+    );
+    const key = `${rec.vehicle_id}::${categoryId}`;
+    const existing = latestByCycle.get(key);
+    if (!existing || compareRecency(existing, rec) < 0) {
+      latestByCycle.set(key, rec);
+    }
+  }
+  return latestByCycle;
 }
 
 export function computeGarageStats(
   vehicles: Vehicle[],
   records: MaintenanceRecord[],
-  referenceDate: Date = new Date()
+  referenceDate: Date = new Date(),
+  options?: {
+    fuelLogs?: FuelLog[];
+    documents?: VehicleDocument[];
+    thresholds?: ReminderThresholds;
+  }
 ): GarageStats {
+  const fuelLogs = options?.fuelLogs ?? [];
+  const documents = options?.documents ?? [];
+  const thresholds = options?.thresholds ?? DEFAULT_REMINDER_THRESHOLDS;
+
   const vehicleMap = new Map<string, Vehicle>();
   let carCount = 0;
   let motorcycleCount = 0;
@@ -64,20 +120,55 @@ export function computeGarageStats(
     else if (v.vehicle_type === 'motorcycle') motorcycleCount += 1;
   }
 
-  let totalSpend = 0;
-  const vehicleTotals = new Map<string, { total: number; count: number }>();
+  let totalMaintenanceSpend = 0;
+  let totalFuelSpend = 0;
+  let totalDocumentSpend = 0;
+
+  const vehicleTotals = new Map<
+    string,
+    { maintenance: number; fuel: number; document: number; count: number }
+  >();
   const typeTotals = new Map<string, { total: number; count: number }>();
+  const costCategoryTotals = new Map<string, { total: number; count: number }>();
   const monthTotals = new Map<string, { total: number; count: number }>();
-  const reminders: MaintenanceReminder[] = [];
+
+  const bumpVehicle = (
+    vehicleId: string,
+    bucket: 'maintenance' | 'fuel' | 'document',
+    amount: number
+  ) => {
+    const agg = vehicleTotals.get(vehicleId) ?? {
+      maintenance: 0,
+      fuel: 0,
+      document: 0,
+      count: 0,
+    };
+    agg[bucket] += amount;
+    agg.count += 1;
+    vehicleTotals.set(vehicleId, agg);
+  };
+
+  const bumpMonth = (dateStr: string | null | undefined, amount: number) => {
+    if (!dateStr || dateStr.length < 7) return;
+    const mKey = dateStr.slice(0, 7);
+    const agg = monthTotals.get(mKey) ?? { total: 0, count: 0 };
+    agg.total += amount;
+    agg.count += 1;
+    monthTotals.set(mKey, agg);
+  };
+
+  const bumpCostCategory = (label: string, amount: number) => {
+    const agg = costCategoryTotals.get(label) ?? { total: 0, count: 0 };
+    agg.total += amount;
+    agg.count += 1;
+    costCategoryTotals.set(label, agg);
+  };
 
   for (const rec of records) {
     const cost = Number(rec.cost) || 0;
-    totalSpend += cost;
-
-    const vAgg = vehicleTotals.get(rec.vehicle_id) ?? { total: 0, count: 0 };
-    vAgg.total += cost;
-    vAgg.count += 1;
-    vehicleTotals.set(rec.vehicle_id, vAgg);
+    totalMaintenanceSpend += cost;
+    bumpVehicle(rec.vehicle_id, 'maintenance', cost);
+    bumpMonth(rec.maintenance_date, cost);
 
     const tKey = rec.maintenance_type.trim() || 'Diğer';
     const tAgg = typeTotals.get(tKey) ?? { total: 0, count: 0 };
@@ -85,38 +176,95 @@ export function computeGarageStats(
     tAgg.count += 1;
     typeTotals.set(tKey, tAgg);
 
-    if (rec.maintenance_date && rec.maintenance_date.length >= 7) {
-      const mKey = rec.maintenance_date.slice(0, 7);
-      const mAgg = monthTotals.get(mKey) ?? { total: 0, count: 0 };
-      mAgg.total += cost;
-      mAgg.count += 1;
-      monthTotals.set(mKey, mAgg);
-    }
+    const catId = resolveServiceCategoryId(
+      rec.service_category_id,
+      rec.maintenance_type
+    );
+    const costCat: CostCategory = inferCostCategory(rec.cost_category, catId);
+    bumpCostCategory(COST_CATEGORY_LABELS[costCat], cost);
+  }
 
-    if (rec.next_service_date || rec.next_service_km !== null) {
-      const vehicle = vehicleMap.get(rec.vehicle_id);
-      if (vehicle) {
-        const daysRemaining = rec.next_service_date
-          ? diffDays(rec.next_service_date, referenceDate)
-          : null;
-        const kmRemaining =
-          rec.next_service_km !== null ? rec.next_service_km - vehicle.mileage : null;
-        const status = evaluateReminderStatus(daysRemaining, kmRemaining);
+  for (const fuel of fuelLogs) {
+    const cost = Number(fuel.total_cost) || 0;
+    totalFuelSpend += cost;
+    bumpVehicle(fuel.vehicle_id, 'fuel', cost);
+    bumpMonth(fuel.fill_date, cost);
+    bumpCostCategory('Yakıt', cost);
+  }
 
-        reminders.push({
-          recordId: rec.id,
-          vehicleId: vehicle.id,
-          vehicleLabel: buildVehicleLabel(vehicle),
-          vehicleType: vehicle.vehicle_type,
-          maintenanceType: rec.maintenance_type,
-          nextServiceDate: rec.next_service_date,
-          nextServiceKm: rec.next_service_km,
-          daysRemaining,
-          kmRemaining,
-          status,
-        });
-      }
+  for (const doc of documents) {
+    if (!doc.include_in_tco) continue;
+    const cost = Number(doc.cost) || 0;
+    if (cost <= 0) continue;
+    totalDocumentSpend += cost;
+    bumpVehicle(doc.vehicle_id, 'document', cost);
+    bumpMonth(doc.start_date ?? doc.created_at, cost);
+    bumpCostCategory(DOCUMENT_TYPE_LABELS[doc.doc_type] ?? 'Belge', cost);
+  }
+
+  const totalSpend = totalMaintenanceSpend + totalFuelSpend + totalDocumentSpend;
+
+  // Build maintenance reminders strictly from latest cycle per (vehicle_id, service_category_id)
+  const reminders: MaintenanceReminder[] = [];
+  const latestCycles = selectActiveServiceCycles(records);
+
+  for (const rec of latestCycles.values()) {
+    if (!rec.next_service_date && rec.next_service_km === null) {
+      continue;
     }
+    const vehicle = vehicleMap.get(rec.vehicle_id);
+    if (!vehicle) continue;
+
+    const categoryId = resolveServiceCategoryId(
+      rec.service_category_id,
+      rec.maintenance_type
+    );
+    const daysRemaining = rec.next_service_date
+      ? diffDays(rec.next_service_date, referenceDate)
+      : null;
+    const kmRemaining =
+      rec.next_service_km !== null ? rec.next_service_km - vehicle.mileage : null;
+    const status = evaluateReminderStatus(daysRemaining, kmRemaining, thresholds);
+
+    reminders.push({
+      recordId: rec.id,
+      source: 'maintenance',
+      vehicleId: vehicle.id,
+      vehicleLabel: buildVehicleLabel(vehicle),
+      vehicleType: vehicle.vehicle_type,
+      maintenanceType: rec.maintenance_type,
+      serviceCategoryId: categoryId,
+      nextServiceDate: rec.next_service_date,
+      nextServiceKm: rec.next_service_km,
+      daysRemaining,
+      kmRemaining,
+      status,
+    });
+  }
+
+  // Document expiry reminders
+  for (const doc of documents) {
+    if (!doc.expiry_date) continue;
+    const vehicle = vehicleMap.get(doc.vehicle_id);
+    if (!vehicle) continue;
+
+    const daysRemaining = diffDays(doc.expiry_date, referenceDate);
+    const status = evaluateReminderStatus(daysRemaining, null, thresholds);
+
+    reminders.push({
+      recordId: doc.id,
+      source: 'document',
+      vehicleId: vehicle.id,
+      vehicleLabel: buildVehicleLabel(vehicle),
+      vehicleType: vehicle.vehicle_type,
+      maintenanceType: `${DOCUMENT_TYPE_LABELS[doc.doc_type]}: ${doc.title}`,
+      serviceCategoryId: `doc:${doc.doc_type}`,
+      nextServiceDate: doc.expiry_date,
+      nextServiceKm: null,
+      daysRemaining,
+      kmRemaining: null,
+      status,
+    });
   }
 
   const statusOrder: Record<ReminderStatus, number> = {
@@ -139,19 +287,42 @@ export function computeGarageStats(
 
   const spendByVehicle: SpendByVehicle[] = vehicles
     .map((v) => {
-      const agg = vehicleTotals.get(v.id) ?? { total: 0, count: 0 };
+      const agg = vehicleTotals.get(v.id) ?? {
+        maintenance: 0,
+        fuel: 0,
+        document: 0,
+        count: 0,
+      };
+      const total = agg.maintenance + agg.fuel + agg.document;
       return {
         vehicleId: v.id,
         label: buildVehicleLabel(v),
         vehicleType: v.vehicle_type,
-        total: agg.total,
+        total,
+        maintenanceTotal: agg.maintenance,
+        fuelTotal: agg.fuel,
+        documentTotal: agg.document,
         count: agg.count,
-        percentage: totalSpend > 0 ? Math.round((agg.total / totalSpend) * 100) : 0,
+        percentage: totalSpend > 0 ? Math.round((total / totalSpend) * 100) : 0,
       };
     })
     .sort((a, b) => b.total - a.total);
 
   const spendByType: SpendByCategory[] = Array.from(typeTotals.entries())
+    .map(([label, agg]) => ({
+      label,
+      total: agg.total,
+      count: agg.count,
+      percentage:
+        totalMaintenanceSpend > 0
+          ? Math.round((agg.total / totalMaintenanceSpend) * 100)
+          : 0,
+    }))
+    .sort((a, b) => b.total - a.total);
+
+  const spendByCostCategory: SpendByCategory[] = Array.from(
+    costCategoryTotals.entries()
+  )
     .map(([label, agg]) => ({
       label,
       total: agg.total,
@@ -178,12 +349,19 @@ export function computeGarageStats(
     carCount,
     motorcycleCount,
     totalRecords: records.length,
+    totalFuelLogs: fuelLogs.length,
+    totalDocuments: documents.length,
     totalSpend,
-    averageRecordCost: records.length > 0 ? totalSpend / records.length : 0,
+    totalMaintenanceSpend,
+    totalFuelSpend,
+    totalDocumentSpend,
+    averageRecordCost:
+      records.length > 0 ? totalMaintenanceSpend / records.length : 0,
     overdueCount,
     upcomingCount,
     spendByVehicle,
     spendByType,
+    spendByCostCategory,
     spendByMonth,
     reminders,
   };

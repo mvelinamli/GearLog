@@ -12,39 +12,67 @@ import {
 } from 'react-native';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import { Button } from '../components/Button';
+import { DatePickerField } from '../components/DatePickerField';
 import { FormInput } from '../components/FormInput';
-import { MAINTENANCE_TYPES } from '../constants/maintenance';
+import {
+  COST_CATEGORY_LABELS,
+  inferCostCategory,
+  resolveServiceCategoryId,
+  SERVICE_CATEGORIES,
+} from '../constants/maintenance';
 import { COLORS, RADIUS, SPACING } from '../constants/theme';
 import { useAuth } from '../context/AuthContext';
 import { useGarage } from '../context/GarageContext';
+import { generateClientRequestId } from '../lib/offlineQueue';
 import { supabase } from '../lib/supabase';
 import { RootStackParamList } from '../navigation/types';
+import {
+  captureImageWithCamera,
+  executeWithSafeAttachmentCommit,
+  pickImageFromGallery,
+  PreparedImage,
+} from '../services/imageService';
 import {
   deleteInvoicePhoto,
   getInvoiceSignedUrl,
   uploadInvoicePhoto,
 } from '../services/storageService';
+import { CostCategory, ServiceTemplate } from '../types/models';
 import {
   getTodayIsoDate,
+  isValidIsoDate,
   parseDecimalInput,
   parseIntegerInput,
 } from '../utils/formatters';
 import { validateMaintenanceInput } from '../utils/validators';
 
-interface PickedImage {
-  uri: string;
-  base64?: string | null;
-  mimeType?: string | null;
+const COST_CATEGORIES: CostCategory[] = [
+  'maintenance',
+  'repair',
+  'tires',
+  'insurance',
+  'inspection',
+  'tax',
+  'accessory',
+  'other',
+];
+
+function addDaysToIso(isoDate: string, days: number): string {
+  if (!isValidIsoDate(isoDate)) return '';
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  dt.setDate(dt.getDate() + days);
+  return getTodayIsoDate(dt);
 }
 
 export function MaintenanceFormScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const route = useRoute<RouteProp<RootStackParamList, 'MaintenanceForm'>>();
   const { user } = useAuth();
-  const { vehicles, records, addMaintenance, editMaintenance } = useGarage();
+  const { vehicles, records, templates, addMaintenance, editMaintenance } =
+    useGarage();
 
   const existing = useMemo(
     () =>
@@ -61,17 +89,37 @@ export function MaintenanceFormScreen() {
   const [maintenanceDate, setMaintenanceDate] = useState(
     existing?.maintenance_date ?? getTodayIsoDate()
   );
+  const [serviceCategoryId, setServiceCategoryId] = useState<string>(
+    existing
+      ? resolveServiceCategoryId(
+          existing.service_category_id,
+          existing.maintenance_type
+        )
+      : SERVICE_CATEGORIES[0].id
+  );
   const [maintenanceType, setMaintenanceType] = useState(
-    existing?.maintenance_type ?? MAINTENANCE_TYPES[0]
+    existing?.maintenance_type ?? SERVICE_CATEGORIES[0].label
   );
-  const [costText, setCostText] = useState(
-    existing ? String(existing.cost) : ''
+  const [costCategory, setCostCategory] = useState<CostCategory>(
+    existing
+      ? inferCostCategory(
+          existing.cost_category,
+          resolveServiceCategoryId(
+            existing.service_category_id,
+            existing.maintenance_type
+          )
+        )
+      : 'maintenance'
   );
+  const [costText, setCostText] = useState(existing ? String(existing.cost) : '');
   const [mileageText, setMileageText] = useState(
-    existing?.mileage_at_service !== null && existing?.mileage_at_service !== undefined
+    existing?.mileage_at_service !== null &&
+      existing?.mileage_at_service !== undefined
       ? String(existing.mileage_at_service)
       : ''
   );
+  const [provider, setProvider] = useState(existing?.provider ?? '');
+  const [parts, setParts] = useState(existing?.parts ?? '');
   const [nextDate, setNextDate] = useState(existing?.next_service_date ?? '');
   const [nextKmText, setNextKmText] = useState(
     existing?.next_service_km !== null && existing?.next_service_km !== undefined
@@ -80,16 +128,30 @@ export function MaintenanceFormScreen() {
   );
   const [notes, setNotes] = useState(existing?.notes ?? '');
 
-  // Invoice photo state
-  const [pickedImage, setPickedImage] = useState<PickedImage | null>(null);
-  const [existingInvoicePath, setExistingInvoicePath] = useState<string | null>(
+  const [pickedImage, setPickedImage] = useState<PreparedImage | null>(null);
+  const [existingInvoicePath] = useState<string | null>(
     existing?.invoice_path ?? null
   );
-  const [existingInvoiceUrl, setExistingInvoiceUrl] = useState<string | null>(null);
+  const [existingInvoiceUrl, setExistingInvoiceUrl] = useState<string | null>(
+    null
+  );
   const [removeExistingInvoice, setRemoveExistingInvoice] = useState(false);
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+
+  const selectedVehicle = useMemo(
+    () => vehicles.find((v) => v.id === vehicleId),
+    [vehicles, vehicleId]
+  );
+
+  const matchingTemplates = useMemo(
+    () =>
+      selectedVehicle
+        ? templates.filter((t) => t.vehicle_type === selectedVehicle.vehicle_type)
+        : templates,
+    [selectedVehicle, templates]
+  );
 
   useEffect(() => {
     if (!existingInvoicePath) {
@@ -109,31 +171,38 @@ export function MaintenanceFormScreen() {
     };
   }, [existingInvoicePath]);
 
-  const handlePickFromGallery = async () => {
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      Alert.alert(
-        'Galeri İzni Gerekli',
-        'Fatura fotoğrafı seçebilmek için Ayarlar üzerinden fotoğraf galerisi izni vermeniz gerekiyor.'
-      );
-      return;
+  const applyTemplate = (tpl: ServiceTemplate) => {
+    setServiceCategoryId(tpl.service_category_id);
+    setMaintenanceType(tpl.name);
+    setCostCategory(inferCostCategory(undefined, tpl.service_category_id));
+    if (tpl.default_notes && !notes.trim()) {
+      setNotes(tpl.default_notes);
     }
+    const baseKm =
+      parseIntegerInput(mileageText) ?? selectedVehicle?.mileage ?? null;
+    if (tpl.interval_km && baseKm !== null) {
+      setNextKmText(String(baseKm + tpl.interval_km));
+    }
+    if (tpl.interval_days && isValidIsoDate(maintenanceDate)) {
+      setNextDate(addDaysToIso(maintenanceDate, tpl.interval_days));
+    }
+  };
 
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsEditing: false,
-      quality: 0.75,
-      base64: true,
-    });
-
-    if (!result.canceled && result.assets && result.assets.length > 0) {
-      const asset = result.assets[0];
-      setPickedImage({
-        uri: asset.uri,
-        base64: asset.base64,
-        mimeType: asset.mimeType,
-      });
-      setRemoveExistingInvoice(false);
+  const handleSelectImage = async (source: 'gallery' | 'camera') => {
+    try {
+      const prepared =
+        source === 'camera'
+          ? await captureImageWithCamera()
+          : await pickImageFromGallery();
+      if (prepared) {
+        setPickedImage(prepared);
+        setRemoveExistingInvoice(false);
+      }
+    } catch (err) {
+      Alert.alert(
+        'Görsel Seçilemedi',
+        err instanceof Error ? err.message : 'Fatura görseli alınamadı.'
+      );
     }
   };
 
@@ -151,16 +220,26 @@ export function MaintenanceFormScreen() {
       : null;
     const parsedNextKm = nextKmText.trim() ? parseIntegerInput(nextKmText) : null;
 
+    const resolvedCatId = resolveServiceCategoryId(
+      serviceCategoryId,
+      maintenanceType
+    );
+
     const draftInput = {
       vehicle_id: vehicleId,
       maintenance_date: maintenanceDate.trim(),
       maintenance_type: maintenanceType.trim(),
+      service_category_id: resolvedCatId,
+      cost_category: costCategory,
       cost: parsedCost ?? -1,
       mileage_at_service:
         mileageText.trim() && parsedMileage === null ? -1 : parsedMileage,
+      provider: provider.trim() || null,
+      parts: parts.trim() || null,
       notes: notes.trim() || null,
       next_service_date: nextDate.trim() || null,
-      next_service_km: nextKmText.trim() && parsedNextKm === null ? -1 : parsedNextKm,
+      next_service_km:
+        nextKmText.trim() && parsedNextKm === null ? -1 : parsedNextKm,
       invoice_path: existingInvoicePath,
     };
 
@@ -177,43 +256,36 @@ export function MaintenanceFormScreen() {
 
     setErrors({});
     setSaving(true);
+    const reqId = generateClientRequestId('mnt');
     try {
-      let finalInvoicePath: string | null = removeExistingInvoice
-        ? null
-        : existingInvoicePath;
-      const oldPathToDelete =
-        existingInvoicePath && (pickedImage || removeExistingInvoice)
-          ? existingInvoicePath
-          : null;
-
-      if (pickedImage) {
-        finalInvoicePath = await uploadInvoicePhoto(supabase, {
-          userId: user.id,
-          vehicleId,
-          localUri: pickedImage.uri,
-          base64: pickedImage.base64,
-          mimeType: pickedImage.mimeType,
-        });
-      }
-
-      const payload = {
-        ...draftInput,
-        invoice_path: finalInvoicePath,
-      };
-
-      if (existing) {
-        await editMaintenance(existing.id, payload);
-      } else {
-        await addMaintenance(payload);
-      }
-
-      if (oldPathToDelete) {
-        try {
-          await deleteInvoicePhoto(supabase, oldPathToDelete);
-        } catch {
-          // Best-effort cleanup
-        }
-      }
+      await executeWithSafeAttachmentCommit({
+        existingPath: existingInvoicePath,
+        removeExisting: removeExistingInvoice,
+        hasNewAttachment: Boolean(pickedImage),
+        uploadNew: () =>
+          uploadInvoicePhoto(supabase, {
+            userId: user.id,
+            vehicleId,
+            localUri: pickedImage!.uri,
+            base64: pickedImage!.base64,
+            mimeType: pickedImage!.mimeType,
+            prefix: 'fatura',
+            deterministicKey: reqId,
+          }),
+        commitRecord: (finalInvoicePath) => {
+          const payload = {
+            ...draftInput,
+            invoice_path: finalInvoicePath,
+            client_request_id: reqId,
+          };
+          return existing
+            ? editMaintenance(existing.id, payload)
+            : addMaintenance(payload);
+        },
+        deleteStorageObject: (path) => deleteInvoicePhoto(supabase, path, user.id),
+        isPathStillReferenced: (path) =>
+          records.some((r) => r.id !== existing?.id && r.invoice_path === path),
+      });
 
       navigation.goBack();
     } catch (err) {
@@ -226,7 +298,8 @@ export function MaintenanceFormScreen() {
     }
   };
 
-  const previewUri = pickedImage?.uri ?? (!removeExistingInvoice ? existingInvoiceUrl : null);
+  const previewUri =
+    pickedImage?.uri ?? (!removeExistingInvoice ? existingInvoiceUrl : null);
 
   return (
     <KeyboardAvoidingView
@@ -265,47 +338,57 @@ export function MaintenanceFormScreen() {
           <Text style={styles.errorText}>{errors.vehicle_id}</Text>
         ) : null}
 
-        <View style={styles.dateRow}>
-          <View style={styles.flex}>
-            <FormInput
-              label="Bakım Tarihi (YYYY-AA-GG)"
-              required
-              value={maintenanceDate}
-              onChangeText={setMaintenanceDate}
-              placeholder="2026-12-28"
-              keyboardType="numbers-and-punctuation"
-              maxLength={10}
-              error={errors.maintenance_date}
-            />
+        {matchingTemplates.length > 0 ? (
+          <View style={styles.templateBox}>
+            <Text style={styles.sectionLabel}>Şablonlarımdan Uygula</Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.chipsRow}
+            >
+              {matchingTemplates.map((tpl) => (
+                <Pressable
+                  key={tpl.id}
+                  onPress={() => applyTemplate(tpl)}
+                  style={styles.tplChip}
+                >
+                  <Text style={styles.tplChipText}>{tpl.name}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
           </View>
-          <Pressable
-            onPress={() => setMaintenanceDate(getTodayIsoDate())}
-            accessibilityRole="button"
-            accessibilityLabel="Bugünün tarihini doldur"
-            style={styles.todayBtn}
-          >
-            <Text style={styles.todayBtnText}>Bugün</Text>
-          </Pressable>
-        </View>
+        ) : null}
 
-        <Text style={styles.sectionLabel}>Bakım Türü Hızlı Seçim</Text>
+        <DatePickerField
+          label="Bakım Tarihi"
+          required
+          value={maintenanceDate}
+          onChange={setMaintenanceDate}
+          error={errors.maintenance_date}
+        />
+
+        <Text style={styles.sectionLabel}>Bakım Kategorisi</Text>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.chipsRow}
         >
-          {MAINTENANCE_TYPES.map((type) => {
-            const active = maintenanceType === type;
+          {SERVICE_CATEGORIES.map((cat) => {
+            const active = serviceCategoryId === cat.id;
             return (
               <Pressable
-                key={type}
-                onPress={() => setMaintenanceType(type)}
+                key={cat.id}
+                onPress={() => {
+                  setServiceCategoryId(cat.id);
+                  setMaintenanceType(cat.label);
+                  setCostCategory(cat.defaultCostCategory);
+                }}
                 accessibilityRole="button"
                 accessibilityState={{ selected: active }}
                 style={[styles.chip, active && styles.chipActive]}
               >
                 <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                  {type}
+                  {cat.label}
                 </Text>
               </Pressable>
             );
@@ -313,13 +396,43 @@ export function MaintenanceFormScreen() {
         </ScrollView>
 
         <FormInput
-          label="Bakım Türü"
+          label="Bakım Türü / Başlık"
           required
           value={maintenanceType}
-          onChangeText={setMaintenanceType}
+          onChangeText={(txt) => {
+            setMaintenanceType(txt);
+            const matched = SERVICE_CATEGORIES.find(
+              (c) => c.label.toLowerCase() === txt.trim().toLowerCase()
+            );
+            setServiceCategoryId(
+              matched ? matched.id : resolveServiceCategoryId(null, txt)
+            );
+          }}
           placeholder="Örn. Yağ ve Filtre Değişimi"
           error={errors.maintenance_type}
         />
+
+        <Text style={styles.sectionLabel}>Harcama Kategorisi</Text>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.chipsRow}
+        >
+          {COST_CATEGORIES.map((cc) => {
+            const active = costCategory === cc;
+            return (
+              <Pressable
+                key={cc}
+                onPress={() => setCostCategory(cc)}
+                style={[styles.chip, active && styles.chipActive]}
+              >
+                <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                  {COST_CATEGORY_LABELS[cc]}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
 
         <View style={styles.row}>
           <View style={styles.half}>
@@ -345,38 +458,48 @@ export function MaintenanceFormScreen() {
           </View>
         </View>
 
+        <FormInput
+          label="Servis / Usta"
+          value={provider}
+          onChangeText={setProvider}
+          placeholder="Örn. Yetkili Servis veya Özel Usta"
+          error={errors.provider}
+        />
+
+        <FormInput
+          label="Kullanılan Parçalar"
+          value={parts}
+          onChangeText={setParts}
+          placeholder="Örn. Motul 7100 10W-40, OEM Yağ Filtresi"
+          error={errors.parts}
+        />
+
         <View style={styles.subCard}>
-          <Text style={styles.subCardTitle}>Sonraki Bakım Hatırlatması (Opsiyonel)</Text>
-          <View style={styles.row}>
-            <View style={styles.half}>
-              <FormInput
-                label="Sonraki Tarih"
-                value={nextDate}
-                onChangeText={setNextDate}
-                placeholder="YYYY-AA-GG"
-                keyboardType="numbers-and-punctuation"
-                maxLength={10}
-                error={errors.next_service_date}
-              />
-            </View>
-            <View style={styles.half}>
-              <FormInput
-                label="Sonraki KM"
-                value={nextKmText}
-                onChangeText={setNextKmText}
-                placeholder="Örn. 55000"
-                keyboardType="number-pad"
-                error={errors.next_service_km}
-              />
-            </View>
-          </View>
+          <Text style={styles.subCardTitle}>
+            Sonraki Bakım Hatırlatması (Opsiyonel)
+          </Text>
+          <DatePickerField
+            label="Sonraki Bakım Tarihi"
+            value={nextDate}
+            onChange={setNextDate}
+            allowClear
+            error={errors.next_service_date}
+          />
+          <FormInput
+            label="Sonraki Bakım KM"
+            value={nextKmText}
+            onChangeText={setNextKmText}
+            placeholder="Örn. 55000"
+            keyboardType="number-pad"
+            error={errors.next_service_km}
+          />
         </View>
 
         <FormInput
           label="Notlar"
           value={notes}
           onChangeText={setNotes}
-          placeholder="Kullanılan yağ markası, servis adı, parça detayları..."
+          placeholder="İşçilik detayları, garanti notları..."
           multiline
           numberOfLines={3}
         />
@@ -384,11 +507,13 @@ export function MaintenanceFormScreen() {
         <View style={styles.invoiceCard}>
           <View style={styles.invoiceHeader}>
             <Ionicons name="receipt-outline" size={20} color={COLORS.primary} />
-            <Text style={styles.invoiceTitle}>Fatura Fotoğrafı (Özel Depolama)</Text>
+            <Text style={styles.invoiceTitle}>
+              Fatura Fotoğrafı (Kamera veya Galeri)
+            </Text>
           </View>
           <Text style={styles.invoiceHint}>
-            Seçtiğiniz fotoğraf yalnızca sizin hesabınıza özel şifreli klasöre
-            yüklenir.
+            Görsel yüklenmeden önce otomatik boyutlandırılıp sıkıştırılır ve
+            yalnızca sizin özel klasörünüze kaydedilir.
           </Text>
 
           {previewUri ? (
@@ -399,33 +524,35 @@ export function MaintenanceFormScreen() {
                 resizeMode="cover"
                 accessibilityLabel="Seçilen fatura fotoğrafı önizlemesi"
               />
-              <View style={styles.previewActions}>
-                <Button
-                  title="Fotoğrafı Değiştir"
-                  variant="secondary"
-                  onPress={handlePickFromGallery}
-                  style={styles.flex}
-                />
-                <Button
-                  title="Kaldır"
-                  variant="danger"
-                  onPress={handleClearImage}
-                />
-              </View>
+              <Button
+                title="Fotoğrafı Kaldır"
+                variant="danger"
+                onPress={handleClearImage}
+              />
             </View>
-          ) : (
+          ) : null}
+
+          <View style={styles.row}>
             <Button
-              title="Galeriden Fatura Fotoğrafı Seç"
+              title="Kamera"
               variant="secondary"
-              onPress={handlePickFromGallery}
+              onPress={() => void handleSelectImage('camera')}
+              style={styles.flex}
+              testID="capture-invoice-button"
+            />
+            <Button
+              title="Galeri"
+              variant="secondary"
+              onPress={() => void handleSelectImage('gallery')}
+              style={styles.flex}
               testID="pick-invoice-button"
             />
-          )}
+          </View>
         </View>
 
         <Button
           title={existing ? 'Bakım Kaydını Güncelle' : 'Bakım Kaydını Kaydet'}
-          onPress={handleSave}
+          onPress={() => void handleSave()}
           variant="accent"
           loading={saving}
           style={styles.saveBtn}
@@ -436,27 +563,16 @@ export function MaintenanceFormScreen() {
 }
 
 const styles = StyleSheet.create({
-  flex: {
-    flex: 1,
-  },
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-  },
-  content: {
-    padding: SPACING.lg,
-    paddingBottom: 44,
-  },
+  flex: { flex: 1 },
+  container: { flex: 1, backgroundColor: COLORS.background },
+  content: { padding: SPACING.lg, paddingBottom: 44 },
   sectionLabel: {
     fontSize: 14,
     fontWeight: '600',
     color: COLORS.text,
     marginBottom: 8,
   },
-  chipsRow: {
-    gap: SPACING.sm,
-    paddingBottom: SPACING.md,
-  },
+  chipsRow: { gap: SPACING.sm, paddingBottom: SPACING.md },
   chip: {
     paddingHorizontal: SPACING.md,
     paddingVertical: 8,
@@ -465,51 +581,20 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.border,
   },
-  chipActive: {
-    backgroundColor: COLORS.primary,
-    borderColor: COLORS.primary,
-  },
-  chipText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: COLORS.textSecondary,
-  },
-  chipTextActive: {
-    color: COLORS.white,
-  },
-  errorText: {
-    color: COLORS.danger,
-    fontSize: 12,
-    marginBottom: SPACING.md,
-  },
-  dateRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: SPACING.sm,
-  },
-  todayBtn: {
-    marginTop: 26,
-    minHeight: 48,
+  chipActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
+  chipText: { fontSize: 13, fontWeight: '600', color: COLORS.textSecondary },
+  chipTextActive: { color: COLORS.white },
+  templateBox: { marginBottom: SPACING.xs },
+  tplChip: {
     paddingHorizontal: SPACING.md,
-    borderRadius: RADIUS.md,
-    backgroundColor: COLORS.surfaceMuted,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    alignItems: 'center',
-    justifyContent: 'center',
+    paddingVertical: 7,
+    borderRadius: RADIUS.full,
+    backgroundColor: COLORS.accentSoft,
   },
-  todayBtnText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: COLORS.primary,
-  },
-  row: {
-    flexDirection: 'row',
-    gap: SPACING.md,
-  },
-  half: {
-    flex: 1,
-  },
+  tplChipText: { fontSize: 12, fontWeight: '700', color: COLORS.accentText },
+  errorText: { color: COLORS.danger, fontSize: 12, marginBottom: SPACING.md },
+  row: { flexDirection: 'row', gap: SPACING.md },
+  half: { flex: 1 },
   subCard: {
     backgroundColor: COLORS.surface,
     borderRadius: RADIUS.md,
@@ -531,38 +616,17 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.borderLight,
     marginBottom: SPACING.lg,
+    gap: SPACING.sm,
   },
-  invoiceHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 4,
-  },
-  invoiceTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: COLORS.text,
-  },
-  invoiceHint: {
-    fontSize: 12,
-    color: COLORS.textMuted,
-    marginBottom: SPACING.md,
-    lineHeight: 17,
-  },
-  previewContainer: {
-    gap: SPACING.md,
-  },
+  invoiceHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  invoiceTitle: { fontSize: 15, fontWeight: '700', color: COLORS.text },
+  invoiceHint: { fontSize: 12, color: COLORS.textMuted, lineHeight: 17 },
+  previewContainer: { gap: SPACING.sm },
   previewImage: {
     width: '100%',
     height: 200,
     borderRadius: RADIUS.md,
     backgroundColor: COLORS.surfaceMuted,
   },
-  previewActions: {
-    flexDirection: 'row',
-    gap: SPACING.sm,
-  },
-  saveBtn: {
-    marginTop: SPACING.xs,
-  },
+  saveBtn: { marginTop: SPACING.xs },
 });

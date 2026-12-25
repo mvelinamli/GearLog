@@ -1,5 +1,7 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import {
+  advanceVehicleMileage,
+  correctVehicleMileage,
   createVehicle,
   deleteVehicle,
   listVehicles,
@@ -75,10 +77,11 @@ describe('Supabase service layer (mocked client, synthetic data)', () => {
     const selectMock = jest.fn().mockReturnValue({
       order: jest.fn().mockResolvedValue({ data: [syntheticVehicle], error: null }),
       single: singleMock,
+      maybeSingle: singleMock,
     });
     const eqMock = jest.fn().mockReturnValue({
       eq: jest.fn().mockReturnValue({
-        select: jest.fn().mockReturnValue({ single: singleMock }),
+        select: jest.fn().mockReturnValue({ single: singleMock, maybeSingle: singleMock }),
         then: (resolve: (v: { error: null }) => void) => resolve({ error: null }),
       }),
     });
@@ -168,5 +171,101 @@ describe('Supabase service layer (mocked client, synthetic data)', () => {
       'user-1/veh-1/fatura-1.jpg'
     );
     expect(removeMock).toHaveBeenCalledWith(['user-1/veh-1/fatura-1.jpg']);
+  });
+
+  test('supports idempotent client_request_id retry and atomic mileage RPCs', async () => {
+    const existingVehicle = {
+      id: 'veh-idem',
+      user_id: 'user-1',
+      vehicle_type: 'car',
+      make: 'Ford',
+      model: 'Focus',
+      year: 2021,
+      plate: null,
+      mileage: 30000,
+      notes: null,
+      version: 2,
+      client_request_id: 'req-123',
+      created_at: '2026-12-25T10:00:00Z',
+      updated_at: '2026-12-25T10:00:00Z',
+    };
+
+    const rpcMock = jest.fn().mockResolvedValue({
+      data: { ...existingVehicle, mileage: 31500, version: 3 },
+      error: null,
+    });
+
+    const mockClient = {
+      from: jest.fn().mockReturnValue({
+        insert: jest.fn().mockReturnValue({
+          select: jest.fn().mockReturnValue({
+            single: jest.fn().mockResolvedValue({
+              data: null,
+              error: { code: '23505', message: 'duplicate key value' },
+            }),
+          }),
+        }),
+        select: jest.fn().mockReturnValue({
+          eq: jest.fn().mockReturnValue({
+            eq: jest.fn().mockReturnValue({
+              maybeSingle: jest.fn().mockResolvedValue({
+                data: existingVehicle,
+                error: null,
+              }),
+            }),
+          }),
+        }),
+        update: jest.fn().mockReturnValue({
+          eq: jest.fn().mockReturnValue({
+            eq: jest.fn().mockReturnValue({
+              eq: jest.fn().mockReturnValue({
+                select: jest.fn().mockReturnValue({
+                  maybeSingle: jest.fn().mockResolvedValue({ data: null, error: null }),
+                }),
+              }),
+            }),
+          }),
+        }),
+      }),
+      rpc: rpcMock,
+    } as unknown as SupabaseClient;
+
+    // Idempotent retry returns existing row on 23505
+    const created = await createVehicle(mockClient, 'user-1', {
+      vehicle_type: 'car',
+      make: 'Ford',
+      model: 'Focus',
+      mileage: 30000,
+      client_request_id: 'req-123',
+    });
+    expect(created.id).toBe('veh-idem');
+
+    // Optimistic version mismatch raises VERSION_CONFLICT
+    await expect(
+      updateVehicle(mockClient, 'user-1', 'veh-idem', {
+        vehicle_type: 'car',
+        make: 'Ford',
+        model: 'Focus',
+        mileage: 30500,
+        expected_version: 1,
+      })
+    ).rejects.toThrow('VERSION_CONFLICT');
+
+    // Atomic monotonic mileage advance RPC
+    const advanced = await advanceVehicleMileage(mockClient, 'veh-idem', 31500);
+    expect(advanced.mileage).toBe(31500);
+    expect(rpcMock).toHaveBeenCalledWith('advance_vehicle_mileage', {
+      p_vehicle_id: 'veh-idem',
+      p_candidate_mileage: 31500,
+    });
+
+    // Explicit mileage correction RPC
+    await correctVehicleMileage(mockClient, 'veh-idem', 29000, 'Hatalı giriş', 2);
+    expect(rpcMock).toHaveBeenCalledWith('correct_vehicle_mileage', {
+      p_vehicle_id: 'veh-idem',
+      p_new_mileage: 29000,
+      p_reason: 'Hatalı giriş',
+      p_expected_version: 2,
+    });
   });
 });

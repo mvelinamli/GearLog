@@ -5,6 +5,30 @@ export const INVOICE_BUCKET = 'invoices';
 
 const ALLOWED_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif']);
 
+export function sanitizePathSegment(segment: string): string {
+  return segment.replace(/[^a-zA-Z0-9_-]/g, '');
+}
+
+/**
+ * Enforces strict per-user private storage path ownership on the client
+ * (defense-in-depth alongside Supabase Storage RLS).
+ */
+export function assertUserOwnedStoragePath(
+  userId: string,
+  storagePath: string
+): void {
+  const safeUser = sanitizePathSegment(userId);
+  if (
+    !safeUser ||
+    !storagePath ||
+    storagePath.startsWith('/') ||
+    storagePath.includes('..') ||
+    !storagePath.startsWith(`${safeUser}/`)
+  ) {
+    throw new Error('Geçersiz veya yetkisiz özel dosya yolu.');
+  }
+}
+
 export function resolveImageMetadata(
   uri: string,
   mimeType?: string | null
@@ -28,17 +52,25 @@ export function resolveImageMetadata(
 /**
  * Generates a strict per-user private storage path matching Supabase RLS:
  * (storage.foldername(name))[1] = auth.uid()::text
+ * When `deterministicKey` (e.g. clientRequestId) is supplied, retries target the
+ * exact same object path idempotently without creating duplicate orphan files.
  */
 export function buildInvoiceStoragePath(
   userId: string,
   vehicleId: string,
   ext: string,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  prefix: 'fatura' | 'belge' = 'fatura',
+  deterministicKey?: string
 ): string {
-  const safeUser = userId.replace(/[^a-zA-Z0-9_-]/g, '');
-  const safeVehicle = vehicleId.replace(/[^a-zA-Z0-9_-]/g, '');
+  const safeUser = sanitizePathSegment(userId);
+  const safeVehicle = sanitizePathSegment(vehicleId);
+  if (deterministicKey) {
+    const safeKey = sanitizePathSegment(deterministicKey).slice(0, 64);
+    return `${safeUser}/${safeVehicle}/${prefix}-${safeKey}.${ext}`;
+  }
   const rand = Math.random().toString(36).slice(2, 8);
-  return `${safeUser}/${safeVehicle}/fatura-${nowMs}-${rand}.${ext}`;
+  return `${safeUser}/${safeVehicle}/${prefix}-${nowMs}-${rand}.${ext}`;
 }
 
 export interface InvoiceUploadParams {
@@ -47,6 +79,8 @@ export interface InvoiceUploadParams {
   localUri: string;
   base64?: string | null;
   mimeType?: string | null;
+  prefix?: 'fatura' | 'belge';
+  deterministicKey?: string;
 }
 
 export async function uploadInvoicePhoto(
@@ -54,7 +88,15 @@ export async function uploadInvoicePhoto(
   params: InvoiceUploadParams
 ): Promise<string> {
   const { ext, contentType } = resolveImageMetadata(params.localUri, params.mimeType);
-  const path = buildInvoiceStoragePath(params.userId, params.vehicleId, ext);
+  const path = buildInvoiceStoragePath(
+    params.userId,
+    params.vehicleId,
+    ext,
+    Date.now(),
+    params.prefix ?? 'fatura',
+    params.deterministicKey
+  );
+  assertUserOwnedStoragePath(params.userId, path);
 
   let fileBody: ArrayBuffer;
   if (params.base64) {
@@ -68,11 +110,11 @@ export async function uploadInvoicePhoto(
     .from(INVOICE_BUCKET)
     .upload(path, fileBody, {
       contentType,
-      upsert: false,
+      upsert: Boolean(params.deterministicKey),
     });
 
   if (error) {
-    throw new Error(`Fatura fotoğrafı yüklenemedi: ${error.message}`);
+    throw new Error(`Görsel yüklenemedi: ${error.message}`);
   }
 
   return path;
@@ -81,15 +123,20 @@ export async function uploadInvoicePhoto(
 export async function getInvoiceSignedUrl(
   client: SupabaseClient,
   storagePath: string,
-  expiresInSeconds = 3600
+  expiresInSeconds = 3600,
+  expectedUserId?: string
 ): Promise<string> {
+  if (expectedUserId) {
+    assertUserOwnedStoragePath(expectedUserId, storagePath);
+  }
+
   const { data, error } = await client.storage
     .from(INVOICE_BUCKET)
     .createSignedUrl(storagePath, expiresInSeconds);
 
   if (error || !data?.signedUrl) {
     throw new Error(
-      `Fatura bağlantısı oluşturulamadı: ${error?.message ?? 'Bilinmeyen hata'}`
+      `Özel dosya bağlantısı oluşturulamadı: ${error?.message ?? 'Bilinmeyen hata'}`
     );
   }
 
@@ -98,10 +145,15 @@ export async function getInvoiceSignedUrl(
 
 export async function deleteInvoicePhoto(
   client: SupabaseClient,
-  storagePath: string
+  storagePath: string,
+  expectedUserId?: string
 ): Promise<void> {
+  if (expectedUserId) {
+    assertUserOwnedStoragePath(expectedUserId, storagePath);
+  }
+
   const { error } = await client.storage.from(INVOICE_BUCKET).remove([storagePath]);
   if (error) {
-    throw new Error(`Fatura fotoğrafı silinemedi: ${error.message}`);
+    throw new Error(`Özel dosya silinemedi: ${error.message}`);
   }
 }

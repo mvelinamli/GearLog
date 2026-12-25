@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, RADIUS, SPACING } from '../constants/theme';
+import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import { getInvoiceSignedUrl } from '../services/storageService';
 
@@ -27,6 +28,7 @@ export function InvoicePreviewModal({
   title = 'Fatura Fotoğrafı',
   onClose,
 }: InvoicePreviewModalProps) {
+  const { user } = useAuth();
   const [signedUrl, setSignedUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,7 +44,7 @@ export function InvoicePreviewModal({
     setLoading(true);
     setError(null);
 
-    getInvoiceSignedUrl(supabase, invoicePath, 3600)
+    getInvoiceSignedUrl(supabase, invoicePath, 3600, user?.id)
       .then((url) => {
         if (!cancelled) {
           setSignedUrl(url);

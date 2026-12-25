@@ -30,7 +30,11 @@ function getReminderBadge(status: ReminderStatus): {
 export function StatisticsScreen() {
   const { stats, refreshing, refreshAll } = useGarage();
 
-  const hasData = stats.totalVehicles > 0 || stats.totalRecords > 0;
+  const hasData =
+    stats.totalVehicles > 0 ||
+    stats.totalRecords > 0 ||
+    stats.totalFuelLogs > 0 ||
+    stats.totalDocuments > 0;
 
   return (
     <ScrollView
@@ -46,23 +50,25 @@ export function StatisticsScreen() {
     >
       <View style={styles.kpiGrid}>
         <View style={styles.kpiCard}>
-          <Text style={styles.kpiLabel}>Toplam Harcama</Text>
+          <Text style={styles.kpiLabel}>Toplam Sahip Olma (TCO)</Text>
           <Text style={styles.kpiValue}>{formatCurrencyTR(stats.totalSpend)}</Text>
         </View>
         <View style={styles.kpiCard}>
-          <Text style={styles.kpiLabel}>Ortalama Bakım</Text>
+          <Text style={styles.kpiLabel}>Bakım Harcaması</Text>
           <Text style={styles.kpiValue}>
-            {formatCurrencyTR(stats.averageRecordCost)}
+            {formatCurrencyTR(stats.totalMaintenanceSpend)}
           </Text>
         </View>
         <View style={styles.kpiCard}>
-          <Text style={styles.kpiLabel}>Toplam Kayıt</Text>
-          <Text style={styles.kpiValue}>{stats.totalRecords}</Text>
+          <Text style={styles.kpiLabel}>Yakıt Harcaması</Text>
+          <Text style={styles.kpiValue}>
+            {formatCurrencyTR(stats.totalFuelSpend)}
+          </Text>
         </View>
         <View style={styles.kpiCard}>
-          <Text style={styles.kpiLabel}>Araç Sayısı</Text>
+          <Text style={styles.kpiLabel}>Belgeler (TCO Dahil)</Text>
           <Text style={styles.kpiValue}>
-            {stats.totalVehicles} ({stats.carCount} Oto / {stats.motorcycleCount} Moto)
+            {formatCurrencyTR(stats.totalDocumentSpend)}
           </Text>
         </View>
       </View>
@@ -71,24 +77,31 @@ export function StatisticsScreen() {
         <EmptyState
           icon="stats-chart-outline"
           title="İstatistik için veri bekleniyor"
-          description="Araçlarınızı ve bakım kayıtlarınızı ekledikçe harcama dağılımı ve yaklaşan bakım hatırlatmaları burada otomatik hesaplanır."
+          description="Araçlarınızı, bakımlarınızı, yakıt dolumlarınızı ve belgelerinizi ekledikçe toplam sahip olma maliyeti ve aktif hatırlatmalar burada hesaplanır."
         />
       ) : (
         <>
           <View style={styles.sectionCard}>
             <View style={styles.sectionHeader}>
-              <Ionicons name="notifications-outline" size={18} color={COLORS.accent} />
-              <Text style={styles.sectionTitle}>Sonraki Bakım Hatırlatmaları</Text>
+              <Ionicons
+                name="notifications-outline"
+                size={18}
+                color={COLORS.accent}
+              />
+              <Text style={styles.sectionTitle}>
+                Aktif Bakım ve Belge Hatırlatmaları
+              </Text>
             </View>
             {stats.reminders.length === 0 ? (
               <Text style={styles.emptySection}>
-                Henüz sonraki bakım tarihi veya kilometresi girilmiş bir kayıt yok.
+                Henüz sonraki bakım veya belge bitiş tarihi girilmiş aktif bir
+                kayıt yok.
               </Text>
             ) : (
               stats.reminders.map((rem) => {
                 const badge = getReminderBadge(rem.status);
                 return (
-                  <View key={rem.recordId} style={styles.reminderRow}>
+                  <View key={`${rem.source}_${rem.recordId}`} style={styles.reminderRow}>
                     <View style={styles.reminderMain}>
                       <Text style={styles.reminderTitle}>
                         {rem.vehicleLabel} — {rem.maintenanceType}
@@ -105,7 +118,9 @@ export function StatisticsScreen() {
                                 : ''
                             }`
                           : ''}
-                        {rem.nextServiceDate && rem.nextServiceKm !== null ? '\n' : ''}
+                        {rem.nextServiceDate && rem.nextServiceKm !== null
+                          ? '\n'
+                          : ''}
                         {rem.nextServiceKm !== null
                           ? `Hedef KM: ${formatKmTR(rem.nextServiceKm)}${
                               rem.kmRemaining !== null
@@ -132,8 +147,46 @@ export function StatisticsScreen() {
 
           <View style={styles.sectionCard}>
             <View style={styles.sectionHeader}>
+              <Ionicons name="pie-chart-outline" size={18} color={COLORS.accent} />
+              <Text style={styles.sectionTitle}>
+                Harcama Kategorileri (TCO Dağılımı)
+              </Text>
+            </View>
+            {stats.spendByCostCategory.length === 0 ? (
+              <Text style={styles.emptySection}>Henüz harcama kaydı yok.</Text>
+            ) : (
+              stats.spendByCostCategory.map((item) => (
+                <View key={item.label} style={styles.barItem}>
+                  <View style={styles.barHeader}>
+                    <Text style={styles.barLabel} numberOfLines={1}>
+                      {item.label} ({item.count})
+                    </Text>
+                    <Text style={styles.barValue}>
+                      {formatCurrencyTR(item.total)} (%{item.percentage})
+                    </Text>
+                  </View>
+                  <View style={styles.barTrack}>
+                    <View
+                      style={[
+                        styles.barFillAccent,
+                        {
+                          width: `${Math.max(
+                            item.percentage,
+                            item.total > 0 ? 4 : 0
+                          )}%`,
+                        },
+                      ]}
+                    />
+                  </View>
+                </View>
+              ))
+            )}
+          </View>
+
+          <View style={styles.sectionCard}>
+            <View style={styles.sectionHeader}>
               <Ionicons name="car-outline" size={18} color={COLORS.info} />
-              <Text style={styles.sectionTitle}>Araç Bazlı Harcama</Text>
+              <Text style={styles.sectionTitle}>Araç Bazlı Toplam Maliyet</Text>
             </View>
             {stats.spendByVehicle.map((item) => (
               <View key={item.vehicleId} style={styles.barItem}>
@@ -149,7 +202,12 @@ export function StatisticsScreen() {
                   <View
                     style={[
                       styles.barFillInfo,
-                      { width: `${Math.max(item.percentage, item.total > 0 ? 4 : 0)}%` },
+                      {
+                        width: `${Math.max(
+                          item.percentage,
+                          item.total > 0 ? 4 : 0
+                        )}%`,
+                      },
                     ]}
                   />
                 </View>
@@ -157,51 +215,24 @@ export function StatisticsScreen() {
             ))}
           </View>
 
-          <View style={styles.sectionCard}>
-            <View style={styles.sectionHeader}>
-              <Ionicons name="pricetag-outline" size={18} color={COLORS.accent} />
-              <Text style={styles.sectionTitle}>Bakım Türüne Göre Dağılım</Text>
-            </View>
-            {stats.spendByType.length === 0 ? (
-              <Text style={styles.emptySection}>Henüz bakım harcaması yok.</Text>
-            ) : (
-              stats.spendByType.map((item) => (
-                <View key={item.label} style={styles.barItem}>
-                  <View style={styles.barHeader}>
-                    <Text style={styles.barLabel} numberOfLines={1}>
-                      {item.label} ({item.count})
-                    </Text>
-                    <Text style={styles.barValue}>
-                      {formatCurrencyTR(item.total)} (%{item.percentage})
-                    </Text>
-                  </View>
-                  <View style={styles.barTrack}>
-                    <View
-                      style={[
-                        styles.barFillAccent,
-                        {
-                          width: `${Math.max(item.percentage, item.total > 0 ? 4 : 0)}%`,
-                        },
-                      ]}
-                    />
-                  </View>
-                </View>
-              ))
-            )}
-          </View>
-
           {stats.spendByMonth.length > 0 ? (
             <View style={styles.sectionCard}>
               <View style={styles.sectionHeader}>
-                <Ionicons name="calendar-outline" size={18} color={COLORS.primary} />
-                <Text style={styles.sectionTitle}>Son Aylar Harcama Özeti</Text>
+                <Ionicons
+                  name="calendar-outline"
+                  size={18}
+                  color={COLORS.primary}
+                />
+                <Text style={styles.sectionTitle}>Son Aylar Toplam Harcama</Text>
               </View>
               {stats.spendByMonth.map((m) => (
                 <View key={m.monthKey} style={styles.monthRow}>
                   <Text style={styles.monthLabel}>
                     {m.label} ({m.count} işlem)
                   </Text>
-                  <Text style={styles.monthValue}>{formatCurrencyTR(m.total)}</Text>
+                  <Text style={styles.monthValue}>
+                    {formatCurrencyTR(m.total)}
+                  </Text>
                 </View>
               ))}
             </View>
@@ -213,14 +244,8 @@ export function StatisticsScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-  },
-  content: {
-    padding: SPACING.lg,
-    paddingBottom: 36,
-  },
+  container: { flex: 1, backgroundColor: COLORS.background },
+  content: { padding: SPACING.lg, paddingBottom: 36 },
   kpiGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -236,11 +261,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.borderLight,
   },
-  kpiLabel: {
-    fontSize: 12,
-    color: COLORS.textMuted,
-    fontWeight: '600',
-  },
+  kpiLabel: { fontSize: 12, color: COLORS.textMuted, fontWeight: '600' },
   kpiValue: {
     fontSize: 15,
     fontWeight: '800',
@@ -261,15 +282,8 @@ const styles = StyleSheet.create({
     gap: 8,
     marginBottom: SPACING.md,
   },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: COLORS.text,
-  },
-  emptySection: {
-    fontSize: 13,
-    color: COLORS.textMuted,
-  },
+  sectionTitle: { fontSize: 16, fontWeight: '700', color: COLORS.text },
+  emptySection: { fontSize: 13, color: COLORS.textMuted },
   reminderRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -279,14 +293,8 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: COLORS.borderLight,
   },
-  reminderMain: {
-    flex: 1,
-  },
-  reminderTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: COLORS.text,
-  },
+  reminderMain: { flex: 1 },
+  reminderTitle: { fontSize: 14, fontWeight: '700', color: COLORS.text },
   reminderMeta: {
     fontSize: 12,
     color: COLORS.textSecondary,
@@ -298,30 +306,16 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: RADIUS.full,
   },
-  badgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  barItem: {
-    marginBottom: SPACING.md,
-  },
+  badgeText: { fontSize: 11, fontWeight: '700' },
+  barItem: { marginBottom: SPACING.md },
   barHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     gap: SPACING.sm,
     marginBottom: 6,
   },
-  barLabel: {
-    flex: 1,
-    fontSize: 13,
-    fontWeight: '600',
-    color: COLORS.text,
-  },
-  barValue: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: COLORS.textSecondary,
-  },
+  barLabel: { flex: 1, fontSize: 13, fontWeight: '600', color: COLORS.text },
+  barValue: { fontSize: 12, fontWeight: '700', color: COLORS.textSecondary },
   barTrack: {
     height: 8,
     borderRadius: RADIUS.full,
@@ -345,14 +339,6 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: COLORS.borderLight,
   },
-  monthLabel: {
-    fontSize: 14,
-    color: COLORS.text,
-    fontWeight: '500',
-  },
-  monthValue: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: COLORS.primary,
-  },
+  monthLabel: { fontSize: 14, color: COLORS.text, fontWeight: '500' },
+  monthValue: { fontSize: 14, fontWeight: '700', color: COLORS.primary },
 });

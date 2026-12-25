@@ -38,6 +38,14 @@ export function MaintenanceCard({
         <Text style={styles.cost}>{formatCurrencyTR(record.cost)}</Text>
       </View>
 
+      {record.provider ? (
+        <Text style={styles.metaDetail}>Servis: {record.provider}</Text>
+      ) : null}
+
+      {record.parts ? (
+        <Text style={styles.metaDetail}>Parçalar: {record.parts}</Text>
+      ) : null}
+
       {record.notes ? <Text style={styles.notes}>{record.notes}</Text> : null}
 
       {record.next_service_date || record.next_service_km !== null ? (
@@ -138,6 +146,12 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: COLORS.textSecondary,
     lineHeight: 20,
+  },
+  metaDetail: {
+    marginTop: 4,
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    fontWeight: '500',
   },
   nextBox: {
     marginTop: SPACING.sm,
