@@ -1,0 +1,56 @@
+{
+  "expo": {
+    "name": "GearLog",
+    "slug": "gearlog",
+    "scheme": "gearlog",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0F172A"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.mvelinamli.gearlog",
+      "buildNumber": "1",
+      "infoPlist": {
+        "NSPhotoLibraryUsageDescription": "Bakım faturalarını seçip özel hesabınıza yüklemek için fotoğraf galerinize erişim izni gerekiyor.",
+        "NSCameraUsageDescription": "Bakım faturası fotoğrafı çekmek için kamera erişim izni gerekiyor.",
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "com.mvelinamli.gearlog",
+      "adaptiveIcon": {
+        "backgroundColor": "#0F172A",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Bakım faturalarını seçip özel hesabınıza yüklemek için fotoğraf galerinize erişim izni gerekiyor.",
+          "cameraPermission": "Bakım faturası fotoğrafı çekmek için kamera erişim izni gerekiyor."
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#0F172A",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 220
+        }
+      ]
+    ]
+  }
+}
